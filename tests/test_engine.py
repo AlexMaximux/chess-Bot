@@ -102,7 +102,24 @@ def test_opening_book_deep_plies() -> None:
 
     # 1. Test Ruy Lopez up to move 8 (ply 16)
     board = chess.Board()
-    for san in ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7", "Re1", "b5", "Bb3", "d6", "c3", "O-O"]:
+    for san in [
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6",
+        "Bb5",
+        "a6",
+        "Ba4",
+        "Nf6",
+        "O-O",
+        "Be7",
+        "Re1",
+        "b5",
+        "Bb3",
+        "d6",
+        "c3",
+        "O-O",
+    ]:
         board.push_san(san)
     assert board.ply() == 16
     lines = get_book_lines(board)
@@ -111,7 +128,24 @@ def test_opening_book_deep_plies() -> None:
 
     # 2. Test Sicilian Najdorf up to move 8 (ply 16)
     board2 = chess.Board()
-    for san in ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6", "Be3", "e5", "Nb3", "Be6", "f3", "Be7"]:
+    for san in [
+        "e4",
+        "c5",
+        "Nf3",
+        "d6",
+        "d4",
+        "cxd4",
+        "Nxd4",
+        "Nf6",
+        "Nc3",
+        "a6",
+        "Be3",
+        "e5",
+        "Nb3",
+        "Be6",
+        "f3",
+        "Be7",
+    ]:
         board2.push_san(san)
     assert board2.ply() == 16
     lines2 = get_book_lines(board2)
@@ -151,4 +185,3 @@ def test_engine_uses_book_without_stockfish(monkeypatch: pytest.MonkeyPatch) -> 
     lines = engine.analyse(board, use_book=True)
     assert len(lines) >= 3
     assert all(l.move in board.legal_moves for l in lines)
-

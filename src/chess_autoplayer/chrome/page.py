@@ -88,6 +88,7 @@ async def find_or_create_chess_tab(
             matching_tab.append(t)
 
     if matching_tab:
+
         def _tab_priority(t: dict[str, Any]) -> int:
             u = t.get("url", "")
             if not u:

@@ -51,7 +51,7 @@ def extract_selectors_from_reader_js(reader_js_code: str) -> dict[str, list[str]
         c = c.strip()
         if (
             (c.startswith("\x27") and c.endswith("\x27"))
-            or (c.startswith("\"") and c.endswith("\""))
+            or (c.startswith('"') and c.endswith('"'))
             or (c.startswith("`") and c.endswith("`"))
         ):
             c = c[1:-1].strip()
@@ -63,7 +63,7 @@ def extract_selectors_from_reader_js(reader_js_code: str) -> dict[str, list[str]
         m = re.search(rf"{name}\s*=\s*\[([\s\S]*?)\];", reader_js_code)
         if m:
             for line in m.group(1).split("\n"):
-                cleaned = line.strip().rstrip(",").strip("\x27").strip("\"").strip()
+                cleaned = line.strip().rstrip(",").strip("\x27").strip('"').strip()
                 if cleaned and any(
                     ch in cleaned for ch in [".", "#", "[", "button", "text", "wc-", ":"]
                 ):
@@ -114,12 +114,7 @@ def extract_selectors_from_reader_js(reader_js_code: str) -> dict[str, list[str]
             target_cat = "players_and_usernames"
         elif "promotion" in low:
             target_cat = "promotion"
-        elif (
-            "board" in low
-            or "piece" in low
-            or "square" in low
-            or "highlight" in low
-        ):
+        elif "board" in low or "piece" in low or "square" in low or "highlight" in low:
             target_cat = "board_and_pieces"
         else:
             target_cat = "other"
@@ -386,20 +381,23 @@ async def run_inspector(
     if not ws_url:
         target_port = port or settings.debug_port
         if auto_launch:
-            print(f"[!] Chrome debug port {target_port} is not answering. Attempting auto-launch...")
+            print(
+                f"[!] Chrome debug port {target_port} is not answering. Attempting auto-launch..."
+            )
             ws_url = await launch_or_attach_chrome(settings)
             connected_port = settings.debug_port
         else:
             print(f"\n[ERROR] Chrome debug port {target_port} is not answering.")
             print("To start Google Chrome with remote debugging on macOS, run:")
-            print(f'  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port={target_port}\n')
+            print(
+                f'  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port={target_port}\n'
+            )
             print("Or run this tool with --launch to start it automatically:")
             print("  ./.venv/bin/python tools/dump_dom.py --launch\n")
             sys.exit(1)
 
     print(f"[*] Connected to Chrome debugger on port {connected_port}: {ws_url}")
     cdp = await CDPClient.connect(ws_url)
-
 
     # 2. Enumerate tabs
     targets_res = await cdp.send("Target.getTargets")
@@ -411,9 +409,7 @@ async def run_inspector(
         sys.exit(1)
 
     # Filter chess.com tabs
-    matching_tabs = [
-        t for t in page_targets if url_filter in (t.get("url") or "").lower()
-    ]
+    matching_tabs = [t for t in page_targets if url_filter in (t.get("url") or "").lower()]
 
     chosen_tab: dict[str, Any] | None = None
     if target_id:
@@ -485,7 +481,6 @@ async def run_inspector(
     html_size_kb = len(outer_html.encode("utf-8")) / 1024
     print(f"    -> Saved {html_size_kb:.1f} KB to {html_file.relative_to(PROJECT_ROOT)}")
 
-
     # 5. Extract selectors from reader.js
     reader_js = get_reader_js()
     categories = extract_selectors_from_reader_js(reader_js)
@@ -518,9 +513,7 @@ async def run_inspector(
 
     category_stats: dict[str, dict[str, int]] = {}
     for cat_name, sel_list in categories.items():
-        cat_found = sum(
-            1 for s in sel_list if selector_results.get(s, {}).get("found")
-        )
+        cat_found = sum(1 for s in sel_list if selector_results.get(s, {}).get("found"))
         category_stats[cat_name] = {
             "total": len(sel_list),
             "found": cat_found,
@@ -576,7 +569,9 @@ def _print_console_summary(
     if board_found:
         brect = reader_state.get("boardRect", {})
         print(f"    Board Element:  FOUND ({brect.get('width')}x{brect.get('height')} px)")
-        print(f"    Orientation:    {'FLIPPED (Black bottom)' if reader_state.get('flippedGeometry') else 'NORMAL (White bottom)'}")
+        print(
+            f"    Orientation:    {'FLIPPED (Black bottom)' if reader_state.get('flippedGeometry') else 'NORMAL (White bottom)'}"
+        )
         print(f"    Our Color Hint: {reader_state.get('ourColorHint')}")
         print(f"    Pieces on Board: {len(reader_state.get('pieces', []))}")
     else:
@@ -586,30 +581,44 @@ def _print_console_summary(
     print("\n[+] PLAYERS & IDENTITIES:")
     p_info = inspections.get("players", {})
     logged = p_info.get("detectedLoggedInUser", {})
-    print(f"    Logged-in User: meta={logged.get('meta')} | context={logged.get('windowContext')} | data={logged.get('dataAttr')}")
+    print(
+        f"    Logged-in User: meta={logged.get('meta')} | context={logged.get('windowContext')} | data={logged.get('dataAttr')}"
+    )
     top_p = p_info.get("top", {})
     bot_p = p_info.get("bottom", {})
-    print(f"    Top Player:     username='{top_p.get('username')}' rating='{top_p.get('rating')}' (found={top_p.get('found')})")
-    print(f"    Bottom Player:  username='{bot_p.get('username')}' rating='{bot_p.get('rating')}' (found={bot_p.get('found')})")
+    print(
+        f"    Top Player:     username='{top_p.get('username')}' rating='{top_p.get('rating')}' (found={top_p.get('found')})"
+    )
+    print(
+        f"    Bottom Player:  username='{bot_p.get('username')}' rating='{bot_p.get('rating')}' (found={bot_p.get('found')})"
+    )
 
     # Clocks
     print("\n[+] CLOCKS (ساعت):")
     c_info = inspections.get("clocks", {})
     top_c = c_info.get("top", {})
     bot_c = c_info.get("bottom", {})
-    print(f"    Top Clock:      text='{top_c.get('text')}' ticking={top_c.get('ticking')} (found={top_c.get('found')})")
-    print(f"    Bottom Clock:   text='{bot_c.get('text')}' ticking={bot_c.get('ticking')} (found={bot_c.get('found')})")
+    print(
+        f"    Top Clock:      text='{top_c.get('text')}' ticking={top_c.get('ticking')} (found={top_c.get('found')})"
+    )
+    print(
+        f"    Bottom Clock:   text='{bot_c.get('text')}' ticking={bot_c.get('ticking')} (found={bot_c.get('found')})"
+    )
     reader_clocks = reader_state.get("clocks", {})
     if reader_clocks:
         w_c = reader_clocks.get("white", {})
         b_c = reader_clocks.get("black", {})
-        print(f"    reader.js parsed: White={w_c.get('seconds')}s (text='{w_c.get('text')}') | Black={b_c.get('seconds')}s (text='{b_c.get('text')}')")
+        print(
+            f"    reader.js parsed: White={w_c.get('seconds')}s (text='{w_c.get('text')}') | Black={b_c.get('seconds')}s (text='{b_c.get('text')}')"
+        )
 
     # Moves
     print("\n[+] MOVE LIST (لیست حرکات):")
     m_info = inspections.get("moves", {})
     if m_info.get("found"):
-        print(f"    Container:      <{m_info.get('containerTag')}> (total plies: {m_info.get('totalPlies')})")
+        print(
+            f"    Container:      <{m_info.get('containerTag')}> (total plies: {m_info.get('totalPlies')})"
+        )
         first5 = [f"{m.get('san')} ({m.get('time') or '-'})" for m in m_info.get("first5", [])]
         print(f"    First moves:    {', '.join(first5) if first5 else 'None'}")
         if m_info.get("totalPlies", 0) > 5:
@@ -629,7 +638,9 @@ def _print_console_summary(
     for btn in buttons:
         vis = "VISIBLE" if btn.get("visible") else "HIDDEN"
         rect = btn.get("rect", {})
-        print(f"      - [{vis}] '{btn.get('text')}' (data-cy='{btn.get('dataCy')}', rect={rect.get('width')}x{rect.get('height')})")
+        print(
+            f"      - [{vis}] '{btn.get('text')}' (data-cy='{btn.get('dataCy')}', rect={rect.get('width')}x{rect.get('height')})"
+        )
 
     # Selectors Evaluation Summary
     print("\n[+] SELECTORS EVALUATION BY CATEGORY:")
@@ -657,10 +668,24 @@ def _print_console_summary(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Live DOM Inspector & Dumper for chess.com")
-    parser.add_argument("--port", type=int, default=None, help="Chrome CDP debugging port (default: auto-detect 9333 or 9222)")
-    parser.add_argument("--target-id", type=str, default=None, help="Target ID of specific tab to inspect")
-    parser.add_argument("--url", type=str, default="chess.com", help="URL substring filter for target tab (default: chess.com)")
-    parser.add_argument("--launch", action="store_true", help="Launch Chrome automatically if not running")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Chrome CDP debugging port (default: auto-detect 9333 or 9222)",
+    )
+    parser.add_argument(
+        "--target-id", type=str, default=None, help="Target ID of specific tab to inspect"
+    )
+    parser.add_argument(
+        "--url",
+        type=str,
+        default="chess.com",
+        help="URL substring filter for target tab (default: chess.com)",
+    )
+    parser.add_argument(
+        "--launch", action="store_true", help="Launch Chrome automatically if not running"
+    )
     parser.add_argument(
         "--label",
         type=str,

@@ -21,12 +21,14 @@ from chess_autoplayer.bot.events import (
     MoveEvent,
     StatusEvent,
 )
+from chess_autoplayer.bot.session import SessionManager
 from chess_autoplayer.chrome.cdp import CDPError, ConnectionLost
 from chess_autoplayer.chrome.page import ChessPage, is_allowed_url
 from chess_autoplayer.config import Settings
 from chess_autoplayer.engine.profiles import PROFILES, get_profile
 from chess_autoplayer.engine.selector import select_move
 from chess_autoplayer.engine.stockfish import Engine
+from chess_autoplayer.human.attention import AttentionState
 from chess_autoplayer.human.timing import compute_think_time
 from chess_autoplayer.input.base import MoveContext, MoveInput
 from chess_autoplayer.input.cdp_input import CDPInput
@@ -88,6 +90,11 @@ class BotController:
         if hasattr(self.engine, "rng"):
             self.engine.rng = self.rng
         self.reconnect_factory = reconnect_factory
+        # Shared latent human state: couples move selection errors with think
+        # time, tracks session tempo and drifts over the session.
+        self.attention = AttentionState(self.rng)
+        self.attention.begin_session()
+        self.session = SessionManager(self.rng)
 
         self.state = BotState.IDLE
         self._paused = False
@@ -120,6 +127,8 @@ class BotController:
         self._game_over_time: float = 0.0
         self._game_over_delay: float = 1.5
         self._stay_on_game_over: bool = False
+        self._next_game_delay: float = 0.0
+        self._idle_since: float | None = None
         self._current_game_url: str | None = None
         self._last_seen_url: str | None = None
         self.verify_timeout: float = 3.0
@@ -234,6 +243,7 @@ class BotController:
         self._game_over_time = 0.0
         self._game_over_delay = 1.5
         self._stay_on_game_over = False
+        self._next_game_delay = 0.0
         self._last_seen_ply = -1
         self._retry_count = 0
         self._override_style = None
@@ -499,7 +509,11 @@ class BotController:
                     )
 
                 # If in human mode and not in no-play mode, auto-click "Start Game" / "Play" if present
-                if self.settings.mode == "human" and not self.settings.no_play and snapshot.has_start_button:
+                if (
+                    self.settings.mode == "human"
+                    and not self.settings.no_play
+                    and snapshot.has_start_button
+                ):
                     now = time.monotonic()
                     if now - self._last_start_game_click_time > 3.0:
                         self._last_start_game_click_time = now
@@ -537,6 +551,24 @@ class BotController:
                 self._stay_on_game_over = self.rng.random() < 0.20
                 self._rematch_clicked = False
                 self._game_over_final_ply = game_state.ply
+                # Session bookkeeping: one game finished; roll the next
+                # inter-game break now (never instant rematch).
+                self.session.record_game()
+                self._next_game_delay = self.session.next_game_delay()
+                logger.info(
+                    "Game finished; session has %d/%d games, %.0f/%.0fs elapsed; next-game break %.0fs",
+                    self.session.games_played,
+                    self.session.max_games,
+                    time.monotonic() - self.session.begin_time,
+                    self.session.max_duration_s,
+                    self._next_game_delay,
+                )
+                if self.session.expired:
+                    logger.info(
+                        "Session limit reached (%d games / %.0fs); staying on game-over screen",
+                        self.session.games_played,
+                        self.session.max_duration_s,
+                    )
                 if self._stay_on_game_over:
                     logger.info(
                         "Lingering on game-over screen (simulating human reviewing the final position)"
@@ -587,14 +619,16 @@ class BotController:
                     if self.state != BotState.GAME_OVER:
                         self._transition(BotState.GAME_OVER, "Game finished (waiting for new game)")
 
-                    # Auto-click New Game or Rematch button after human delay (1 to 3 seconds)
-                    # unless lingering on the final screen or running in no-play mode
+                    # Auto-click New Game or Rematch button after a human break
+                    # (lognormal, occasionally long) unless lingering on the
+                    # final screen or running in no-play mode
                     now = time.monotonic()
                     if (
                         not self.settings.no_play
                         and not self._stay_on_game_over
                         and not self._rematch_clicked
-                        and (now - self._game_over_time) >= self._game_over_delay
+                        and not self.session.expired
+                        and (now - self._game_over_time) >= self._next_game_delay
                     ):
                         clicked = await self._click_new_game_or_rematch(snapshot)
                         if clicked:
@@ -624,7 +658,22 @@ class BotController:
             if not game_state.is_our_turn:
                 self._stable_fen_count = 0
                 self._pieces_source_start_time = None
-                self._transition(BotState.OPPONENT_TURN, "Waiting for opponent move")
+                if self.state != BotState.OPPONENT_TURN:
+                    self._transition(BotState.OPPONENT_TURN, "Waiting for opponent move")
+                    self._idle_since = time.monotonic()
+                # While waiting, occasionally drift the cursor instead of freezing it
+                if (
+                    self._idle_since is not None
+                    and time.monotonic() - self._idle_since > 1.5
+                    and self.rng.random() < 0.3
+                    and not self.settings.no_play
+                    and hasattr(self.input_handler, "idle_behavior")
+                ):
+                    try:
+                        await self.input_handler.idle_behavior(snapshot.board_rect, rng=self.rng)
+                        self._idle_since = time.monotonic()
+                    except Exception as idle_exc:
+                        logger.debug("Idle behavior failed: %s", idle_exc)
                 await asyncio.sleep(0.25 + self.rng.uniform(-0.05, 0.05))
                 continue
 
@@ -682,6 +731,9 @@ class BotController:
             self._transition(BotState.THINKING, f"Thinking on ply {game_state.ply}")
             profile = get_profile(self._strength)
 
+            # Resample the shared latent state ONCE per move: the same draw
+            # feeds both think time and blunder probability.
+            self.attention.sample_move()
             t0 = time.monotonic()
             self._is_searching = True
             try:
@@ -704,7 +756,21 @@ class BotController:
                 self._paused = True
                 continue
 
-            decision = select_move(game_state.board, lines, profile=profile, rng=self.rng)
+            # Clock pressure couples error rate to the game situation (0 at
+            # start, -> 1 near flag); fast moves under pressure blunder more.
+            clock_pressure = (
+                1.0 - game_state.our_clock_seconds / 180.0
+                if game_state.our_clock_seconds is not None
+                else 0.0
+            )
+            decision = select_move(
+                game_state.board,
+                lines,
+                profile=profile,
+                rng=self.rng,
+                attention=self.attention,
+                clock_pressure=clock_pressure,
+            )
 
             # Check for resignation if position is completely lost and clock is low
             best_candidate = decision.candidates[0]
@@ -755,6 +821,7 @@ class BotController:
                 increment_seconds=game_state.increment_seconds,
                 speed=self._speed,
                 rng=self.rng,
+                state=self.attention,
             )
 
             move_san = game_state.board.san(decision.move)
@@ -878,7 +945,9 @@ class BotController:
                 if ver_snap.promotion_open and decision.move.promotion:
                     wanted = chess.piece_symbol(decision.move.promotion).lower()
                     if ver_snap.promotion_options:
-                        human_delay = self.rng.uniform(0.18, 0.40) * (1.0 / max(0.2, self.settings.speed))
+                        human_delay = self.rng.uniform(0.18, 0.40) * (
+                            1.0 / max(0.2, self.settings.speed)
+                        )
                         human_delay = max(0.05, min(0.60, human_delay))
                         logger.info(
                             "Promotion picker detected for piece '%s'; clicking with human delay of %.2fs",
@@ -886,16 +955,15 @@ class BotController:
                             human_delay,
                         )
                         await asyncio.sleep(human_delay)
-                        await self.input_handler.click_promotion(
-                            wanted, ver_snap.promotion_options
-                        )
+                        await self.input_handler.click_promotion(wanted, ver_snap.promotion_options)
 
                         await asyncio.sleep(0.2)
                     else:
-                        logger.debug("Promotion dialog is open but options not yet rendered; waiting...")
+                        logger.debug(
+                            "Promotion dialog is open but options not yet rendered; waiting..."
+                        )
                         await asyncio.sleep(0.1)
                     continue
-
 
                 try:
                     ver_state = GameState.from_snapshot(ver_snap, play_as=self.settings.play_as)
@@ -1276,4 +1344,3 @@ class BotController:
         except Exception as exc:
             logger.debug("DOM evaluation for resign button click failed: %s", exc)
         return False
-

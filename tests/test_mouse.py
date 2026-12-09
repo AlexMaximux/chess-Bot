@@ -49,10 +49,18 @@ def test_mouse_path_dt_and_duration_clamp() -> None:
     for _ in range(100):
         path = generate_drag_path(start, end, square_size=sq_size, rng=rng)
         total_time = sum(pt.dt_ms for pt in path)
-        assert 180.0 <= total_time <= 950.0
-        # Time intervals 8–12 ms
+        # Base path is 180-900ms; a hesitation stall may add up to ~320ms.
+        assert 180.0 <= total_time <= 950.0 + 320.0
+        # Time intervals 8–12 ms, except at most one hesitation stall
+        # (100-300ms) on an interior point.
+        stalls = 0
         for pt in path[1:]:
-            assert 7.9 <= pt.dt_ms <= 12.1
+            if pt.dt_ms > 12.1:
+                stalls += 1
+                assert pt.dt_ms <= 320.0
+            else:
+                assert 7.9 <= pt.dt_ms
+        assert stalls <= 1
 
         # Monotone cumulative time
         cum_time = 0.0

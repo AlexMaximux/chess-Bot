@@ -1,4 +1,16 @@
-"""Human think-time model factoring in book phase, recaptures, complexity, clock, and speed."""
+"""Human think-time model factoring in book phase, recaptures, complexity, clock, and speed.
+
+Statistical properties intentionally modeled here (each removes a measurable
+machine fingerprint):
+
+- Lognormal branch distributions instead of uniform plateaus.
+- A fast "premove-ish" tail in book positions (repertoire moves are often nearly instant).
+- A distraction mixture: with p=0.12 a move takes 2.5-5x longer than typical.
+- AR(1) session tempo via ``AttentionState``: consecutive think times are
+  autocorrelated instead of i.i.d.
+- Speed-accuracy tradeoff: the same per-move attention draw that raises error
+  probability in the selector also shortens think time here.
+"""
 
 import math
 import random
@@ -6,6 +18,19 @@ import random
 import chess
 
 from chess_autoplayer.engine.stockfish import Line
+from chess_autoplayer.human.attention import AttentionState
+
+# Fast premove-ish component in book phase (< ~0.5s, repertoire recall)
+BOOK_PREMOVE_CHANCE = 0.12
+BOOK_PREMOVE_RANGE_S = (0.25, 0.50)
+# Distraction mixture: occasional long think on an easy move
+DISTRACTION_CHANCE = 0.12
+DISTRACTION_MULT_RANGE = (2.5, 5.0)
+
+
+def _lognormal(rng: random.Random, median: float, sigma: float) -> float:
+    """Draw a lognormal duration (median=median, log-space std=sigma)."""
+    return median * math.exp(rng.gauss(0.0, sigma))
 
 
 def is_obvious_recapture(
@@ -58,8 +83,13 @@ def compute_think_time(
     speed: float = 1.0,
     rng: random.Random | None = None,
     is_book: bool = False,
+    state: AttentionState | None = None,
 ) -> float:
-    """Calculate realistic human think time in seconds for the chosen move."""
+    """Calculate realistic human think time in seconds for the chosen move.
+
+    ``state`` provides the shared latent attention/session-tempo draw; when
+    omitted each call behaves as attention=1.0, tempo=1.0.
+    """
     r = rng if rng is not None else random.Random()
     if ply is not None:
         effective_ply = ply
@@ -68,21 +98,25 @@ def compute_think_time(
     else:
         effective_ply = board.ply()
 
-    # 1. Single legal move or obvious recapture: 0.4–1.2 s
+    # 1. Single legal move or obvious recapture: lognormal around 0.7 s
     if (
         board.legal_moves.count() == 1
         or len(candidates) == 1
         or is_obvious_recapture(board, candidates, chosen_move, last_move=last_move)
     ):
-        # NOTE: Obvious recapture or forced move - در بازپس‌گیری‌های واضح یا تک‌حرکت قانونی،
-        # انسان زمان پردازش ذهنی را بسیار کوتاه می‌کند و ظرف ۰.۴ تا ۱.۲ ثانیه واکنش نشان می‌دهد.
-        duration = r.uniform(0.4, 1.2)
+        # NOTE: Obvious recapture or forced move - انسان زمان پردازش ذهنی کوتاهی دارد اما
+        # توزیع آن لگ‌نرمال است نه یکنواخت؛ فاصله‌های مسطح و تکراری بارزترین نشانه ماشین است.
+        duration = _lognormal(r, 0.7, 0.35)
 
-    # 2. Book phase: early plies (< 10) or recognized opening book recall: 0.6–2.0 s
+    # 2. Book phase: early plies (< 10) or recognized opening book recall
     elif is_book or (effective_ply < 10 and any(c.move == chosen_move for c in candidates[:2])):
-        # NOTE: Opening phase recall - در حرکات گشایش، بازیکن از حافظه با مکث طبیعی ۰.۶ تا ۲.۰ ثانیه بازی می‌کند.
-        duration = r.uniform(0.6, 2.0)
-
+        # NOTE: Opening phase recall - در حرکات گشایش، بازیکن از حافظه بازی می‌کند؛
+        # گاهی تقریباً آنی (پره‌مُو) و گاهی با مکث. دم سریع < 0.5s بخش جدایی‌ناپذیر
+        # این توزیع است که در فلات یکنواخت وجود نداشت.
+        if r.random() < BOOK_PREMOVE_CHANCE:
+            duration = r.uniform(*BOOK_PREMOVE_RANGE_S)
+        else:
+            duration = _lognormal(r, 0.9, 0.5)
 
     # 3. Base by complexity
     else:
@@ -104,16 +138,31 @@ def compute_think_time(
 
         # NOTE: Log-normal timing jitter - زمان تصمیم‌گیری انسان دارای نوسان طبیعی و نویز لگ‌نرمال است
         # تا الگوی ماشینی و فواصل زمانی تکراری تولید نشود.
-        noise = math.exp(r.gauss(0, 0.35))
-        duration = base * noise
+        duration = base * math.exp(r.gauss(0, 0.35))
         # Typical 2–10 s, hard cap 25 s
         duration = min(25.0, max(0.5, duration))
 
-    # 4. Speed multiplier (applied before clock caps so caps are never violated)
+    # 4. Distraction mixture: occasionally a move eats a long think (reading
+    #    the opponent's plan, second-guessing). Applied before clock caps so
+    #    time safety is never violated.
+    if r.random() < DISTRACTION_CHANCE:
+        lo, hi = DISTRACTION_MULT_RANGE
+        duration *= r.uniform(lo, hi)
+        duration = min(25.0, duration)
+
+    # 5. Attention coupling: the same latent draw that raises blunder
+    #    probability in the selector also shortens think time here
+    #    (speed-accuracy tradeoff). Session tempo is AR(1), so consecutive
+    #    moves share a rhythm instead of being independent draws.
+    if state is not None:
+        duration /= max(0.25, state.attention_m)
+        duration *= state.tempo_factor
+
+    # 6. Speed multiplier (applied before clock caps so caps are never violated)
     effective_speed = max(0.01, speed)
     duration = duration / effective_speed
 
-    # 5. Panic mode vs Hard floor constraint
+    # 7. Panic mode vs Hard floor constraint
     is_panic = clock_seconds is not None and clock_seconds < 10.0 and increment_seconds == 0.0
 
     if is_panic:
@@ -126,7 +175,7 @@ def compute_think_time(
         # حرکت آنی و بدون وقفه (زیر ۳۰۰ms) در حالت عادی بارزترین نشانه استفاده از بات برای سیستم‌های ضدتقلب است.
         hard_floor = 0.30
 
-    # 6. Clock-aware budgeting & constraints
+    # 8. Clock-aware budgeting & constraints
     if clock_seconds is not None:
         moves_remaining = max(10, min(40, 45 - (effective_ply // 2)))
         clock_budget = (clock_seconds / moves_remaining) + (increment_seconds * 0.75)

@@ -375,24 +375,18 @@ def test_chess_page_ensure_start_url() -> None:
             page = await ChessPage.attach(client, target_id="target_tab_1")
 
             # 1. When on /play/computer and start_url is /play/online, it navigates
-            navigated = await page.ensure_start_url(
-                "https://www.chess.com/play/online", delay=0.0
-            )
+            navigated = await page.ensure_start_url("https://www.chess.com/play/online", delay=0.0)
             assert navigated is True
             assert server.navigated_urls == ["https://www.chess.com/play/online"]
 
             # 2. When already on /play/online, it does not navigate
-            navigated2 = await page.ensure_start_url(
-                "https://www.chess.com/play/online", delay=0.0
-            )
+            navigated2 = await page.ensure_start_url("https://www.chess.com/play/online", delay=0.0)
             assert navigated2 is False
             assert len(server.navigated_urls) == 1
 
             # 3. When in an active game (/game/live), it does not navigate
             server.current_url = "https://www.chess.com/game/live/123456"
-            navigated3 = await page.ensure_start_url(
-                "https://www.chess.com/play/online", delay=0.0
-            )
+            navigated3 = await page.ensure_start_url("https://www.chess.com/play/online", delay=0.0)
             assert navigated3 is False
             assert len(server.navigated_urls) == 1
         finally:
@@ -400,4 +394,3 @@ def test_chess_page_ensure_start_url() -> None:
             await server.stop()
 
     asyncio.run(run())
-

@@ -15,9 +15,13 @@ import Quartz  # type: ignore[import-untyped]
 from chess_autoplayer.board.geometry import square_to_point
 from chess_autoplayer.board.snapshot import PromotionOption, Rect, WindowInfo
 from chess_autoplayer.chrome.page import ChessPage
-from chess_autoplayer.human.mouse import generate_drag_path, generate_hover_path
+from chess_autoplayer.human.mouse import (
+    generate_drag_path,
+    generate_hover_path,
+    generate_idle_drift,
+)
 from chess_autoplayer.input.base import MoveContext
-from chess_autoplayer.input.calibration import CalibrationError, CalibrationModel, solve_calibration
+from chess_autoplayer.input.calibration import CalibrationModel, solve_calibration
 
 logger = logging.getLogger(__name__)
 
@@ -476,3 +480,29 @@ class OSInput:
             except Exception as exc:
                 logger.debug("Error releasing OS mouse button on close: %s", exc)
             self._mouse_pressed = False
+
+    async def idle_behavior(
+        self,
+        board_rect: Rect,
+        rng: random.Random | None = None,
+        calibration: CalibrationModel | None = None,
+    ) -> None:
+        """Drift the physical cursor slowly while waiting, as a human musing would.
+
+        Never drags: no button is pressed, so an opponent's move arriving
+        mid-drift cannot trigger an accidental piece move.
+        """
+        if not is_accessibility_trusted():
+            return
+        r = rng if rng is not None else random.Random()
+        board_rect.x + board_rect.width / 2.0
+        board_rect.y + board_rect.height / 2.0
+        cur = get_real_cursor_pos()
+        try:
+            for pt in generate_idle_drift(cur, r):
+                self._check_safety()
+                await asyncio.sleep(pt.dt_ms / 1000.0)
+                post_cg_mouse_event(Quartz.kCGEventMouseMoved, pt.x, pt.y)
+                self.last_screen_pos = (pt.x, pt.y)
+        except UserInterruptedError:
+            pass

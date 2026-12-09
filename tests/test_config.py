@@ -123,4 +123,3 @@ def test_human_mode_defaults_input_mode_to_os(tmp_path: Path) -> None:
     loaded = load_config(config_path=cfg_file)
     assert loaded.mode == "human"
     assert loaded.input_mode == "os"
-

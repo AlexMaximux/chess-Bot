@@ -75,6 +75,30 @@ def _generate_step_dts(
     return dts
 
 
+# Mid-drag hesitation: with p=0.10 a hand stalls briefly mid-move (doubt
+# kicks in) before continuing. Applied as one long dt in the 55-70% segment.
+HESITATION_CHANCE = 0.10
+HESITATION_RANGE_MS = (100.0, 300.0)
+
+
+def _maybe_apply_hesitation(
+    points: list[Point3D],
+    rng: random.Random,
+    chance: float = HESITATION_CHANCE,
+) -> list[Point3D]:
+    """With probability ``chance``, insert a mid-move stall on an interior point."""
+    if len(points) < 3 or rng.random() >= chance:
+        return points
+    lo = int(len(points) * 0.55)
+    hi = int(len(points) * 0.70)
+    if hi <= lo:
+        return points
+    idx = rng.randint(lo, hi - 1)
+    pts = list(points)
+    pts[idx] = Point3D(pts[idx].x, pts[idx].y, pts[idx].dt_ms + rng.uniform(*HESITATION_RANGE_MS))
+    return pts
+
+
 def generate_drag_path(
     start: tuple[float, float],
     end: tuple[float, float],
@@ -91,6 +115,7 @@ def generate_drag_path(
     - 8-12ms between points.
     - Fitts's law duration clamped to 180-900ms.
     - 25% chance of overshoot on long moves (> 2 * square_size), or when forced.
+    - 10% chance of a mid-move hesitation stall (100-300ms).
     """
     r = rng if rng is not None else random.Random()
     dx = end[0] - start[0]
@@ -153,7 +178,7 @@ def generate_drag_path(
                 x, y = end[0], end[1]
 
             points.append(Point3D(x, y, dts[i - 1]))
-        return points
+        return _maybe_apply_hesitation(points, r)
 
     # Overshoot logic: split into outward phase to overshoot point, then correction phase
     overshoot_dist = max(8.0, min(dist * r.uniform(0.06, 0.14), 50.0))
@@ -240,7 +265,7 @@ def generate_drag_path(
         dt = dts[dt_idx] if dt_idx < len(dts) else 10.0
         points.append(Point3D(x, y, dt))
 
-    return points
+    return _maybe_apply_hesitation(points, r)
 
 
 def generate_hover_path(
@@ -257,3 +282,46 @@ def generate_hover_path(
         force_overshoot=False,
         rng=rng,
     )
+
+
+def generate_idle_drift(
+    current_pos: tuple[float, float],
+    rng: random.Random,
+    radius: tuple[float, float] = (15.0, 60.0),
+) -> list[Point3D]:
+    """Generate a small, slow random-walk drift as if musing while waiting.
+
+    While waiting for the opponent a human does not freeze the cursor; the
+    hand drifts around the current position in 2-4 micro-movements.
+    """
+    points = [Point3D(current_pos[0], current_pos[1], 0.0)]
+    x, y = current_pos
+    num_steps = rng.randint(2, 4)
+    for _ in range(num_steps):
+        # A drift step: random direction and distance, 300-900 ms apart
+        # (thinking-pause tempo, not mouse-movement tempo)
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        mag = rng.uniform(*radius)
+        nx = x + math.cos(angle) * mag
+        ny = y + math.sin(angle) * mag
+        points.append(Point3D(nx, ny, rng.uniform(300.0, 900.0)))
+        x, y = nx, ny
+    return points
+
+
+def generate_fake_premove(
+    src_pt: tuple[float, float],
+    dst_pt: tuple[float, float],
+    square_size: float,
+    rng: random.Random,
+) -> list[Point3D]:
+    """Generate a path that grabs a piece and releases it back (aborted premove).
+
+    Humans in blitz/bullet frequently pick up a piece while waiting, hold it
+    briefly, then put it back. Ends where it started.
+    """
+    to_piece = generate_drag_path(src_pt, dst_pt, square_size=square_size, rng=rng)
+    back = generate_drag_path(dst_pt, src_pt, square_size=square_size, rng=rng)
+    # Hold the piece briefly (0.5-1.5s) before putting it back
+    held = list(to_piece[:-1]) + [Point3D(dst_pt[0], dst_pt[1], rng.uniform(500.0, 1500.0))]
+    return held + back

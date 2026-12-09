@@ -1067,6 +1067,7 @@ async def test_game_over_auto_clicks_new_game_or_rematch() -> None:
     # Explicitly ensure not lingering and age game over time
     controller._stay_on_game_over = False
     controller._game_over_delay = 1.0
+    controller._next_game_delay = 1.0
     controller._game_over_time = time.monotonic() - 2.0
 
     await asyncio.sleep(0.6)
@@ -1157,11 +1158,37 @@ async def test_controller_resigns_when_lost_and_low_clock() -> None:
     events: list[BotEvent] = []
 
     # Position at ply 26 with low clock (15 seconds)
-    clocks = {"white": {"seconds": 15.0, "text": "0:15"}, "black": {"seconds": 90.0, "text": "1:30"}}
+    clocks = {
+        "white": {"seconds": 15.0, "text": "0:15"},
+        "black": {"seconds": 90.0, "text": "1:30"},
+    }
     moves_history = [
-        "e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7",
-        "Re1", "b5", "Bb3", "d6", "c3", "O-O", "h3", "Nb8", "d4", "Nbd7",
-        "Nbd2", "Bb7", "Bc2", "Re8", "Nf1", "Bf8"
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6",
+        "Bb5",
+        "a6",
+        "Ba4",
+        "Nf6",
+        "O-O",
+        "Be7",
+        "Re1",
+        "b5",
+        "Bb3",
+        "d6",
+        "c3",
+        "O-O",
+        "h3",
+        "Nb8",
+        "d4",
+        "Nbd7",
+        "Nbd2",
+        "Bb7",
+        "Bc2",
+        "Re8",
+        "Nf1",
+        "Bf8",
     ]
     # Fen where it is White's turn at ply 26
     fen_ply26 = "r2qrbk1/1bpn1ppp/p2p1n2/1p2p3/3PP3/2P2N1P/PPB2PP1/R1BQRNK1 w - - 7 14"
@@ -1209,11 +1236,37 @@ async def test_controller_does_not_resign_when_eval_lost_but_clock_high() -> Non
     events: list[BotEvent] = []
 
     # Position at ply 26 with plenty of clock (120 seconds)
-    clocks = {"white": {"seconds": 120.0, "text": "2:00"}, "black": {"seconds": 90.0, "text": "1:30"}}
+    clocks = {
+        "white": {"seconds": 120.0, "text": "2:00"},
+        "black": {"seconds": 90.0, "text": "1:30"},
+    }
     moves_history = [
-        "e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7",
-        "Re1", "b5", "Bb3", "d6", "c3", "O-O", "h3", "Nb8", "d4", "Nbd7",
-        "Nbd2", "Bb7", "Bc2", "Re8", "Nf1", "Bf8"
+        "e4",
+        "e5",
+        "Nf3",
+        "Nc6",
+        "Bb5",
+        "a6",
+        "Ba4",
+        "Nf6",
+        "O-O",
+        "Be7",
+        "Re1",
+        "b5",
+        "Bb3",
+        "d6",
+        "c3",
+        "O-O",
+        "h3",
+        "Nb8",
+        "d4",
+        "Nbd7",
+        "Nbd2",
+        "Bb7",
+        "Bc2",
+        "Re8",
+        "Nf1",
+        "Bf8",
     ]
     fen_ply26 = "r2qrbk1/1bpn1ppp/p2p1n2/1p2p3/3PP3/2P2N1P/PPB2PP1/R1BQRNK1 w - - 7 14"
     snap = make_raw_snapshot(
@@ -1341,7 +1394,3 @@ async def test_online_mode_lobby_no_play_does_not_click_start_game() -> None:
     assert len(fake_input.clicked_rects) == 0
 
     await controller.stop()
-
-
-
-

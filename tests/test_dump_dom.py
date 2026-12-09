@@ -76,9 +76,7 @@ class MockCDPServerForDump:
                         )
                     elif method == "Target.attachToTarget":
                         await websocket.send(
-                            json.dumps(
-                                {"id": msg_id, "result": {"sessionId": self.session_id}}
-                            )
+                            json.dumps({"id": msg_id, "result": {"sessionId": self.session_id}})
                         )
                     elif method == "Page.enable":
                         await websocket.send(json.dumps({"id": msg_id, "result": {}}))
@@ -98,9 +96,7 @@ class MockCDPServerForDump:
                         )
                     elif method == "Page.createIsolatedWorld":
                         await websocket.send(
-                            json.dumps(
-                                {"id": msg_id, "result": {"executionContextId": 42}}
-                            )
+                            json.dumps({"id": msg_id, "result": {"executionContextId": 42}})
                         )
                     elif method == "Runtime.evaluate":
                         params = msg.get("params", {})
@@ -110,14 +106,28 @@ class MockCDPServerForDump:
                             val = "<html><body><wc-chess-board></wc-chess-board></body></html>"
                         elif "selectors" in expr:
                             val = {
-                                "wc-chess-board": {"found": True, "count": 1, "samples": [{"text": ""}]},
+                                "wc-chess-board": {
+                                    "found": True,
+                                    "count": 1,
+                                    "samples": [{"text": ""}],
+                                },
                                 ".piece": {"found": False, "count": 0, "samples": []},
                             }
                         elif "clocks" in expr or "deep" in expr:
                             val = {
-                                "clocks": {"top": {"found": True, "text": "2:54"}, "bottom": {"found": True, "text": "3:00"}},
-                                "moves": {"found": True, "totalPlies": 2, "first5": [{"san": "e4"}, {"san": "e5"}]},
-                                "players": {"top": {"username": "Hikaru"}, "bottom": {"username": "Magnus"}},
+                                "clocks": {
+                                    "top": {"found": True, "text": "2:54"},
+                                    "bottom": {"found": True, "text": "3:00"},
+                                },
+                                "moves": {
+                                    "found": True,
+                                    "totalPlies": 2,
+                                    "first5": [{"san": "e4"}, {"san": "e5"}],
+                                },
+                                "players": {
+                                    "top": {"username": "Hikaru"},
+                                    "bottom": {"username": "Magnus"},
+                                },
                                 "gameOver": {"modalFound": False, "buttons": []},
                             }
                         else:
@@ -126,7 +136,10 @@ class MockCDPServerForDump:
                                 "found": True,
                                 "pieces": [],
                                 "moves": ["e4", "e5"],
-                                "clocks": {"white": {"seconds": 180.0, "text": "3:00"}, "black": {"seconds": 174.0, "text": "2:54"}},
+                                "clocks": {
+                                    "white": {"seconds": 180.0, "text": "3:00"},
+                                    "black": {"seconds": 174.0, "text": "2:54"},
+                                },
                                 "ourColorHint": "w",
                                 "gameOver": False,
                                 "gameOverButtons": [],
@@ -148,7 +161,6 @@ class MockCDPServerForDump:
         assert self._server is not None
         port = self._server.sockets[0].getsockname()[1]
         self.url = f"ws://127.0.0.1:{port}"
-
 
     async def stop(self) -> None:
         if self._server:

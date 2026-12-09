@@ -10,7 +10,11 @@ import chess
 
 from chess_autoplayer.board.geometry import square_to_point
 from chess_autoplayer.board.snapshot import PromotionOption, Rect
-from chess_autoplayer.human.mouse import generate_drag_path, generate_hover_path
+from chess_autoplayer.human.mouse import (
+    generate_drag_path,
+    generate_hover_path,
+    generate_idle_drift,
+)
 from chess_autoplayer.input.base import MoveContext
 
 logger = logging.getLogger(__name__)
@@ -273,3 +277,22 @@ class CDPInput:
             except Exception as exc:
                 logger.debug("Error releasing mouse button on close: %s", exc)
             self._mouse_pressed = False
+
+    async def idle_behavior(
+        self,
+        board_rect: Rect,
+        rng: random.Random | None = None,
+    ) -> None:
+        """Drift the cursor slowly while waiting, as a human musing would.
+
+        Never drags: no button is pressed, so an opponent's move arriving
+        mid-drift cannot trigger an accidental piece move.
+        """
+        r = rng if rng is not None else random.Random()
+        cx = board_rect.x + board_rect.width / 2.0
+        cy = board_rect.y + board_rect.height / 2.0
+        start = self.last_pos if self.last_pos is not None else (cx, cy)
+        for pt in generate_idle_drift(start, r):
+            await asyncio.sleep(pt.dt_ms / 1000.0)
+            await self._dispatch("mouseMoved", pt.x, pt.y, button="none", buttons=0)
+        self.last_pos = (start[0], start[1])

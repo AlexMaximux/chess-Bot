@@ -57,9 +57,7 @@ async def async_probe(save_fixture: str | None = None, output_json: bool = False
         return 1
 
     try:
-        target_id = await find_or_create_chess_tab(
-            cdp, settings.start_url, mode=settings.mode
-        )
+        target_id = await find_or_create_chess_tab(cdp, settings.start_url, mode=settings.mode)
         page = await ChessPage.attach(cdp, target_id)
         await page.ensure_start_url(settings.start_url)
 
@@ -182,9 +180,7 @@ async def async_analyse(
             return 1
 
         try:
-            target_id = await find_or_create_chess_tab(
-                cdp, settings.start_url, mode=settings.mode
-            )
+            target_id = await find_or_create_chess_tab(cdp, settings.start_url, mode=settings.mode)
             page = await ChessPage.attach(cdp, target_id)
 
             start_wait = time.monotonic()
@@ -316,9 +312,7 @@ async def async_run(
         return 1
 
     try:
-        target_id = await find_or_create_chess_tab(
-            cdp, settings.start_url, mode=settings.mode
-        )
+        target_id = await find_or_create_chess_tab(cdp, settings.start_url, mode=settings.mode)
         page = await ChessPage.attach(cdp, target_id)
         await page.ensure_start_url(settings.start_url)
     except Exception as exc:

@@ -22,9 +22,18 @@ def test_book_phase_bounds() -> None:
     chosen = candidates[0].move  # top-1
     rng = random.Random(42)
 
+    times = []
     for _ in range(1000):
         t = compute_think_time(board, candidates, chosen, rng=rng)
-        assert 0.6 <= t <= 2.0
+        # Lognormal median 0.9s with premove tail (0.25-0.5s) and distraction
+        # tail (up to ~4s); hard floor 0.30s, absolute cap 25s.
+        assert 0.30 <= t <= 25.0
+        times.append(t)
+
+    # Median should sit in the natural book-recall band
+    times_sorted = sorted(times)
+    median = times_sorted[len(times_sorted) // 2]
+    assert 0.2 <= median <= 6.0
 
 
 def test_single_legal_move_bounds() -> None:
@@ -33,9 +42,16 @@ def test_single_legal_move_bounds() -> None:
     chosen = candidates[0].move
     rng = random.Random(42)
 
+    times = []
     for _ in range(1000):
         t = compute_think_time(board, candidates, chosen, rng=rng)
-        assert 0.4 <= t <= 1.2
+        # Lognormal median 0.7s with distraction tail; hard floor 0.30s.
+        assert 0.30 <= t <= 25.0
+        times.append(t)
+
+    times_sorted = sorted(times)
+    median = times_sorted[len(times_sorted) // 2]
+    assert 0.3 <= median <= 3.0
 
 
 def test_obvious_recapture_bounds() -> None:
@@ -56,9 +72,16 @@ def test_obvious_recapture_bounds() -> None:
     chosen = chess.Move.from_uci("d8d5")
     rng = random.Random(42)
 
+    times = []
     for _ in range(1000):
         t = compute_think_time(board, candidates, chosen, rng=rng)
-        assert 0.4 <= t <= 1.2
+        # Lognormal median 0.7s with distraction tail; hard floor 0.30s.
+        assert 0.30 <= t <= 25.0
+        times.append(t)
+
+    times_sorted = sorted(times)
+    median = times_sorted[len(times_sorted) // 2]
+    assert 0.3 <= median <= 3.0
 
 
 def test_complexity_phase_and_hard_cap() -> None:
@@ -121,13 +144,20 @@ def test_recapture_without_move_stack_returns_false() -> None:
 
 
 def test_speed_multiplier() -> None:
+    # On a complex position (well above the 0.30s hard floor) doubling the
+    # speed must exactly halve the duration.
     board = chess.Board()
-    candidates = make_dummy_candidates(["e2e4", "d2d4"])
-    chosen = candidates[0].move
-
-    t_normal = compute_think_time(board, candidates, chosen, speed=1.0, rng=random.Random(10))
-    t_fast = compute_think_time(board, candidates, chosen, speed=2.0, rng=random.Random(10))
-    assert abs(t_normal / 2.0 - t_fast) < 1e-4
+    for m in ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"]:
+        board.push_san(m)
+    complex_candidates = make_dummy_candidates(["f1e1", "d2d3", "c2c3"])
+    t_normal_c = compute_think_time(
+        board, complex_candidates, complex_candidates[0].move, speed=1.0, rng=random.Random(10)
+    )
+    t_fast_c = compute_think_time(
+        board, complex_candidates, complex_candidates[0].move, speed=2.0, rng=random.Random(10)
+    )
+    assert t_normal_c > 0.60  # ensure we are above the hard floor
+    assert abs(t_normal_c / 2.0 - t_fast_c) < 1e-4
 
 
 def test_hard_floor_and_panic_mode() -> None:
